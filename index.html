@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sopa de letras – Día de la Mujer Cruceña</title>
+<style>
+  :root{
+    --bg:#fce4ec; --fg:#4a0d26; --accent:#ad1457; --grid:#c7a4b1; --sol:#ffd54f; --ok:#2e7d32; --warn:#c62828;
+  }
+  html,body{margin:0;padding:0}
+  body{font-family:Arial, Helvetica, sans-serif;background:var(--bg);color:var(--fg);text-align:center;padding:18px}
+  h1{margin:0 0 4px 0}
+  h2{margin:0 0 10px 0}
+  .controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:10px 0 14px 0}
+  button, label.btn{border:1px solid var(--accent);background:#fff;color:var(--accent);padding:8px 12px;border-radius:10px;font-weight:bold;cursor:pointer}
+  button:hover, label.btn:hover{filter:brightness(.95)}
+  input[type="checkbox"]{display:none}
+  .grid{margin:0 auto;border-collapse:collapse;user-select:none}
+  .grid td{width:32px;height:32px;border:1px solid var(--grid);text-transform:uppercase;font-weight:bold;text-align:center}
+  .grid td.solution{background:var(--sol)}
+  .wordlist{max-width:860px;margin:14px auto 6px auto}
+  .wordlist ul{columns:2;column-gap:28px;list-style:none;padding:0;margin:0}
+  .wordlist li{margin:6px 0;font-size:18px}
+  footer{margin-top:14px;font-size:13px}
+  .note{font-size:13px;margin:6px 0 12px 0}
+  .timer{display:flex;gap:10px;align-items:center;justify-content:center;margin:6px 0 10px 0}
+  .timer .face{min-width:88px;font-variant-numeric:tabular-nums;border:1px solid var(--accent);padding:6px 10px;border-radius:10px}
+  .timer .face.ok{color:var(--ok)}
+  .timer .face.warn{color:var(--warn)}
+  .timer input{width:70px;padding:6px 8px;border:1px solid var(--grid);border-radius:8px}
+  @media print{
+    body{background:#fff;color:#000}
+    .controls, .note, .timer{display:none}
+    @page{size:A4 portrait;margin:12mm}
+    .grid td{width:24px;height:24px}
+  }
+</style>
+</head>
+<body>
+  <h1>Homenaje a la Mujer Cruceña</h1>
+  <h2>Sopa de letras</h2>
+  <p class="note">Las palabras pueden estar en horizontal, vertical o diagonal. Activa Mostrar soluciones, imprime en A4 o exporta como imagen PNG. También puedes descargar el index.</p>
+
+  <div class="timer" aria-label="Temporizador de reto">
+    <span>Minutos:</span>
+    <input type="number" id="minutos" min="1" max="60" step="1" value="3" title="Minutos para el reto" />
+    <button id="btnTimer">Iniciar</button>
+    <span class="face ok" id="cara">03:00</span>
+    <button id="btnReset">Reiniciar</button>
+  </div>
+
+  <div class="controls">
+    <button id="btnRearmar" title="Generar nuevo tablero">Rearmar tablero</button>
+    <button id="btnImprimir" title="Imprimir en A4">Imprimir A4</button>
+    <label class="btn" for="toggleSol">Mostrar soluciones
+      <input type="checkbox" id="toggleSol" />
+    </label>
+    <button id="btnPNG" title="Exportar cuadrícula como imagen PNG">Exportar PNG</button>
+    <button id="btnDescargar" title="Descargar index.html">Descargar index.html</button>
+  </div>
+
+  <table id="sopa" class="grid" aria-label="Sopa de letras Mujer Cruceña" role="grid"></table>
+
+  <div class="wordlist" aria-labelledby="lista">
+    <h3 id="lista">Palabras a encontrar</h3>
+    <ul id="listaPalabras"></ul>
+  </div>
+
+  <footer>Creado por el Observatorio de Tecnología e Innovación educativa.</footer>
+
+<script>
+(function(){
+  const filas = 12, cols = 12;
+  const palabrasMostrar = [
+    "GUAPA","PELAO","CORAJE","SANTA CRUZ","TAMBORITA","MAJAU","PINTUDA","CAMBA","MOXOS","RÍO PIRAI"
+  ];
+  const normalizar = s => s.toUpperCase()
+      .replaceAll(" ", "")
+      .replaceAll("Á","A").replaceAll("É","E").replaceAll("Í","I").replaceAll("Ó","O").replaceAll("Ú","U")
+      .replaceAll("Ñ","N")
+      .replace("RÍO","RIO");
+  const palabras = palabrasMostrar.map(p=>({visible:p, crudo:normalizar(p)}));
+
+  const DIRECCIONES = [
+    {dr:0, dc:1}, {dr:1, dc:0}, {dr:1, dc:1}, {dr:1, dc:-1}, {dr:0, dc:-1}, {dr:-1, dc:0}, {dr:-1, dc:-1}, {dr:-1, dc:1}
+  ];
+
+  const sopa = document.getElementById('sopa');
+  const lista = document.getElementById('listaPalabras');
+  const toggleSol = document.getElementById('toggleSol');
+  const btnRearmar = document.getElementById('btnRearmar');
+  const btnImprimir = document.getElementById('btnImprimir');
+  const btnDescargar = document.getElementById('btnDescargar');
+  const btnPNG = document.getElementById('btnPNG');
+
+  // Timer
+  const cara = document.getElementById('cara');
+  const btnTimer = document.getElementById('btnTimer');
+  const btnReset = document.getElementById('btnReset');
+  const minutos = document.getElementById('minutos');
+  let countdown = null, restante = 180; // segundos
+
+  function formatea(seg){
+    const m = Math.floor(seg/60).toString().padStart(2,'0');
+    const s = (seg%60).toString().padStart(2,'0');
+    return m+":"+s;
+  }
+  function setCara(seg){
+    cara.textContent = formatea(seg);
+    cara.classList.toggle('warn', seg <= 30);
+    cara.classList.toggle('ok', seg > 30);
+  }
+  function iniciarTimer(){
+    const m = Math.max(1, Math.min(60, parseInt(minutos.value||3,10)));
+    if(!countdown){
+      if(restante===0 || restante===180) restante = m*60;
+      btnTimer.textContent = 'Pausar';
+      countdown = setInterval(()=>{
+        restante = Math.max(0, restante-1);
+        setCara(restante);
+        if(restante===0){
+          clearInterval(countdown); countdown=null;
+          btnTimer.textContent='Reanudar';
+          alert('Tiempo terminado');
+        }
+      },1000);
+    } else {
+      clearInterval(countdown); countdown=null; btnTimer.textContent='Reanudar';
+    }
+  }
+  function reiniciarTimer(){
+    const m = Math.max(1, Math.min(60, parseInt(minutos.value||3,10)));
+    if(countdown){clearInterval(countdown); countdown=null}
+    restante = m*60; setCara(restante); btnTimer.textContent='Iniciar';
+  }
+
+  btnTimer.addEventListener('click', iniciarTimer);
+  btnReset.addEventListener('click', reiniciarTimer);
+  setCara(restante);
+
+  let celdas = []; // matriz de td
+  let tablero = []; // matriz de letras
+  let soluciones = new Set(); // índices lineales de celdas de solución
+
+  function crearTabla(){
+    sopa.innerHTML='';
+    celdas = Array.from({length:filas}, (_,r)=>{
+      const tr=document.createElement('tr');
+      sopa.appendChild(tr);
+      return Array.from({length:cols}, (_,c)=>{
+        const td=document.createElement('td');
+        td.textContent='';
+        tr.appendChild(td);
+        return td;
+      });
+    });
+  }
+
+  function randomInt(max){return Math.floor(Math.random()*max)}
+
+  function posicionValida(r,c,dr,dc,word){
+    const L=word.length;
+    const rr=r+dr*(L-1), cc=c+dc*(L-1);
+    if(rr<0||rr>=filas||cc<0||cc>=cols) return false;
+    for(let i=0;i<L;i++){
+      const r2=r+dr*i, c2=c+dc*i;
+      const ch=tablero[r2][c2];
+      if(ch!=='' && ch!==word[i]) return false;
+    }
+    return true;
+  }
+
+  function colocar(r,c,dr,dc,word){
+    const idxs=[];
+    for(let i=0;i<word.length;i++){
+      const r2=r+dr*i, c2=c+dc*i;
+      tablero[r2][c2]=word[i];
+      idxs.push(r2*cols+c2);
+    }
+    return idxs;
+  }
+
+  function generar(){
+    tablero=Array.from({length:filas},()=>Array.from({length:cols},()=>'')); 
+    soluciones.clear();
+
+    const baraja=[...palabras];
+    for(let i=baraja.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[baraja[i],baraja[j]]=[baraja[j],baraja[i]]}
+
+    for(const {crudo} of baraja){
+      let ok=false;
+      for(let intento=0;intento<300 && !ok;intento++){
+        const dir=DIRECCIONES[randomInt(DIRECCIONES.length)];
+        const r=randomInt(filas), c=randomInt(cols);
+        if(posicionValida(r,c,dir.dr,dir.dc,crudo)){
+          const ids=colocar(r,c,dir.dr,dir.dc,crudo);
+          ids.forEach(i=>soluciones.add(i));
+          ok=true;
+        }
+      }
+      if(!ok){
+        outer: for(let r=0;r<filas && !ok;r++){
+          for(let c=0;c<cols && !ok;c++){
+            if(posicionValida(r,c,0,1,crudo)){
+              const ids=colocar(r,c,0,1,crudo);
+              ids.forEach(i=>soluciones.add(i));
+              ok=true;break outer;
+            }
+          }
+        }
+      }
+    }
+
+    for(let r=0;r<filas;r++){
+      for(let c=0;c<cols;c++){
+        if(tablero[r][c]==='') tablero[r][c]=String.fromCharCode(65+randomInt(26));
+      }
+    }
+
+    for(let r=0;r<filas;r++){
+      for(let c=0;c<cols;c++){
+        const td=celdas[r][c];
+        td.textContent=tablero[r][c];
+        const idx=r*cols+c;
+        td.classList.toggle('solution', toggleSol.checked && soluciones.has(idx));
+      }
+    }
+
+    lista.innerHTML='';
+    palabrasMostrar.forEach(p=>{const li=document.createElement('li');li.textContent=p;lista.appendChild(li)});
+  }
+
+  crearTabla();
+  generar();
+
+  toggleSol.addEventListener('change', ()=>{
+    for(let r=0;r<filas;r++){
+      for(let c=0;c<cols;c++){
+        const td=celdas[r][c];
+        const idx=r*cols+c;
+        td.classList.toggle('solution', toggleSol.checked && soluciones.has(idx));
+      }
+    }
+  });
+  btnRearmar.addEventListener('click', generar);
+  btnImprimir.addEventListener('click', ()=>window.print());
+
+  // Descargar el propio index.html con el código fuente de esta página
+  btnDescargar.addEventListener('click', ()=>{
+    const doctype='<!DOCTYPE html>';
+    const html = doctype + '\n' + document.documentElement.outerHTML;
+    const blob = new Blob([html], {type:'text/html'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'index-sopa-mujer-crucena.html';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+  });
+
+  // Exportar PNG dibujando la cuadrícula en un canvas
+  btnPNG.addEventListener('click', ()=>{
+    const scale = 2; // alta resolución
+    const cell = 32; const pad = 20;
+    const W = cols*cell + pad*2; const H = (filas+3)*cell + pad*2; // +3 filas para título
+    const canvas = document.createElement('canvas');
+    canvas.width = W*scale; canvas.height = H*scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+
+    // fondo
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0,0,W,H);
+
+    // título
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 18px Arial';
+    ctx.fillText('Sopa de letras – Día de la Mujer Cruceña', pad, pad+18);
+    ctx.font = '12px Arial';
+    ctx.fillText('Creado por el Observatorio de Tecnología e Innovación educativa', pad, pad+36);
+
+    // cuadrícula
+    const offY = pad+60;
+    ctx.strokeStyle = '#c7a4b1';
+    ctx.lineWidth = 1;
+    for(let r=0;r<filas;r++){
+      for(let c=0;c<cols;c++){
+        const x = pad + c*cell;
+        const y = offY + r*cell;
+        const idx = r*cols + c;
+        if(toggleSol.checked && soluciones.has(idx)){
+          ctx.fillStyle = '#ffd54f';
+          ctx.fillRect(x,y,cell,cell);
+        }
+        ctx.strokeRect(x,y,cell,cell);
+        ctx.fillStyle = '#000000';
+        ctx.font = 'bold 18px Arial';
+        const ch = celdas[r][c].textContent || ' ';
+        ctx.textAlign='center'; ctx.textBaseline='middle';
+        ctx.fillText(ch, x+cell/2, y+cell/2+1);
+      }
+    }
+
+    // lista de palabras
+    const lx = pad; const ly = offY + filas*cell + 18;
+    ctx.fillStyle = '#000000';
+    ctx.font = 'bold 14px Arial';
+    ctx.fillText('Palabras:', lx, ly);
+    ctx.font = '12px Arial';
+    const palabrasMostrarArr = [
+      "GUAPA","PELAO","CORAJE","SANTA CRUZ","TAMBORITA","MAJAU","PINTUDA","CAMBA","MOXOS","RÍO PIRAI"
+    ];
+    const colW = 220, gapY = 18; let cx = lx, cy = ly+16; let colIdx = 0;
+    for(const p of palabrasMostrarArr){
+      ctx.fillText(p, cx, cy);
+      cy += gapY;
+      if(cy > H - pad){ colIdx++; cx = lx + colW*colIdx; cy = ly+16; }
+    }
+
+    const url = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url; a.download = 'sopa-mujer-crucena.png';
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+})();
+</script>
+</body>
+</html>
